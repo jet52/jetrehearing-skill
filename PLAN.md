@@ -203,7 +203,7 @@ Extracts text from .docx opinions using python-docx:
 | `verify_citations.py` | Copy from jetmemo (identical) |
 | `splitmarks.py` | Copy from jetmemo (identical) |
 | `jetcite` | Pip dependency (same as jetmemo) |
-| `~/refs/` | Same read-only access |
+| Authority sources | ndlaw MCP for North Dakota authority; CourtListener MCP or the citation's URL otherwise. No local reference tree or cache |
 | `check_update.py` | Adapt (change REPO/SKILL_NAME) |
 | `install.py` | Adapt (change SKILL_NAME, add python-docx check) |
 

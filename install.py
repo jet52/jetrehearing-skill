@@ -10,13 +10,6 @@ SKILL_NAME = "jetrehearing"
 SCRIPT_DIR = Path(__file__).resolve().parent
 INSTALL_DIR = Path.home() / ".claude" / "skills" / SKILL_NAME
 
-REF_DIRS = {
-    "nd/opin": "ND Supreme Court opinions (markdown)",
-    "nd/code": "North Dakota Century Code",
-    "nd/regs": "North Dakota Administrative Code",
-    "nd/rule": "North Dakota Court Rules",
-}
-
 
 def main():
     version_file = SCRIPT_DIR / "VERSION"
@@ -75,13 +68,6 @@ def main():
         print("WARNING: jetcite not found")
         print("  Install from: https://github.com/jet52/jetcite")
         warnings += 1
-
-    refs_dir = Path.home() / "refs"
-    for name, description in REF_DIRS.items():
-        if not (refs_dir / name).is_dir():
-            print(f"WARNING: ~/refs/{name}/ not found")
-            print(f"  This directory should contain {description}.")
-            warnings += 1
 
     if warnings:
         print(f"\n{warnings} warning(s). The skill will work but some features may be limited.")

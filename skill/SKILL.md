@@ -15,10 +15,6 @@ Analyze petitions for rehearing under N.D.R.App.P. 40 and produce recommendation
 | Resource               | Path                                                         |
 | ---------------------- | ------------------------------------------------------------ |
 | This skill             | `${CLAUDE_SKILL_DIR}/`                                |
-| ND opinions (markdown) | `~/refs/nd/opin/markdown/`                                   |
-| ND Century Code        | `~/refs/nd/code/`                                            |
-| ND Admin Code          | `~/refs/nd/regs/`                                            |
-| ND Court Rules         | `~/refs/nd/rule/`                                            |
 | Style reference        | `${CLAUDE_SKILL_DIR}/references/style-spec.md`        |
 | ND citation style      | `${CLAUDE_SKILL_DIR}/references/nd-citation-style.md` |
 | Memo format reference  | `${CLAUDE_SKILL_DIR}/references/rehearing-format.md`  |
@@ -31,41 +27,27 @@ Analyze petitions for rehearing under N.D.R.App.P. 40 and produce recommendation
 > - extract_docx.py requires `python-docx` (`pip install python-docx`)
 > - verify_citations.py requires `jetcite` — install as a Claude skill from [github.com/jet52/jetcite](https://github.com/jet52/jetcite) or via `pip install git+https://github.com/jet52/jetcite.git`
 
-### ~/refs directory layout
+### Sources of authority
 
-All local reference material lives under `~/refs/`. This directory may or may not exist for a given user; always check before relying on it and fall back to web lookups when absent.
+Read and verify cited authority from online sources. Do not rely on, read from, or write to a local reference tree or cache of any kind; most users have none.
 
-**ND opinions** — `~/refs/nd/opin/markdown/<year>/<year>ND<number>.md` (e.g., `2022/2022ND210.md`). Paragraphs are marked `[¶N]`.
+**North Dakota authority** (N.D. Supreme Court and Court of Appeals opinions, N.D.C.C., N.D.A.C., court rules, N.D. Constitution) — use the ndlaw MCP server (public endpoint `https://ndlaw.org/mcp`, no credentials). Its tool names carry a connection-specific prefix (e.g., `mcp__ndlaw__lookup_opinion`); match on the suffix:
 
-**ND Century Code (N.D.C.C.)** — `~/refs/nd/code/title-<T>/chapter-<T>-<CC>.md` where `<T>` is the title number and `<CC>` is the chapter number (with leading zero). Examples:
-- N.D.C.C. § 14-07.1-01 → `~/refs/nd/code/title-14/chapter-14-07.1.md`
-- N.D.C.C. § 12.1-02-02 → `~/refs/nd/code/title-12.1/chapter-12.1-02.md`
+| Task | Tool |
+| ---- | ---- |
+| Find an opinion by citation | `lookup_opinion` |
+| Read an opinion (paragraphs marked `[¶N]`) | `get_opinion_text` |
+| Read a statute, rule, constitutional provision, or regulation | `lookup_authority` (pass `as_of_date` for the version in force on a given date) |
+| Confirm a citation exists and resolves | `verify_citation` |
+| Confirm quoted language appears in the cited authority | `verify_quotation` |
+| Cite-check a whole draft in one call | `check_draft` |
+| Find later opinions citing an opinion | `get_citing_opinions` |
 
-Each chapter file contains all sections in that chapter as `### § T-CC-SS` headings. To verify a specific section, read the chapter file and search for the section number.
+**Federal and out-of-state cases** — use the CourtListener MCP when it is connected; otherwise use WebFetch on the `url` the citation checker reports for the citation.
 
-**ND Administrative Code (N.D.A.C.)** — `~/refs/nd/regs/title-<T>/article-<T>-<AA>/chapter-<T>-<AA>-<CC>.md` where `<T>` is the title, `<AA>` is the article, and `<CC>` is the chapter. Some small articles are a single file: `~/refs/nd/regs/title-<T>/article-<T>-<AA>.md`. Examples:
-- N.D.A.C. § 75-02-01.2-01 → `~/refs/nd/regs/title-75/article-75-02/chapter-75-02-01.2.md`
-- N.D.A.C. § 75-07-01 → `~/refs/nd/regs/title-75/article-75-07.md` (single-file article)
+**Other federal authority** (U.S.C., C.F.R., federal rules, U.S. Constitution) — WebFetch on the citation's `url`.
 
-Each chapter file contains all sections as `### § T-AA-CC-SS` headings.
-
-**ND Court Rules** — `~/refs/nd/rule/<category>/rule-<number>.md`. Categories map from citation abbreviations:
-
-| Citation prefix | Directory |
-| --------------- | --------- |
-| N.D.R.App.P. | `ndrappp/` |
-| N.D.R.Civ.P. | `ndrcivp/` |
-| N.D.R.Crim.P. | `ndrcrimp/` |
-| N.D.R.Ev. | `ndrev/` |
-| N.D.R.Ct. | `ndrct/` |
-| N.D.R.Juv.P. | `ndrjuvp/` |
-| N.D.Sup.Ct.Admin.R. | `ndsupctadminr/` |
-| N.D.R.Prof.Conduct | `ndrprofconduct/` |
-| N.D.Code.Jud.Conduct | `ndcodejudconduct/` |
-
-Example: N.D.R.Civ.P. 12(b) → `~/refs/nd/rule/ndrcivp/rule-12.md`. N.D.R.App.P. 35.1 → `~/refs/nd/rule/ndrappp/rule-35.1.md`. The parenthetical (e.g., `(b)`) refers to a subsection within the rule file — read the whole file and search for the subsection.
-
-**Read access to `~/refs/` is pre-authorized.** All agents (including subagents) may read files from this directory without additional permission. Do not modify or delete existing files. Adding new files is permitted only by jetcite's caching functions and scraper scripts.
+If the ndlaw MCP is not connected, say so in the memo's verification notes and fall back to WebFetch on the citation's `url` (ndcourts.gov, ndlegis.gov) for North Dakota authority. Never present an authority as verified when it could not be retrieved.
 
 ---
 
@@ -170,14 +152,16 @@ Close call (could be oversight, uncertain):
 4. **Extract citation lists:** Run the citation checker separately on petition, opinion, and briefs (if provided):
 
    ```bash
-   python3 "${CLAUDE_SKILL_DIR}/scripts/verify_citations.py" --file petition.txt --refs-dir ~/refs --json > petition_citations.json
-   python3 "${CLAUDE_SKILL_DIR}/scripts/verify_citations.py" --file opinion.txt --refs-dir ~/refs --json > opinion_citations.json
+   python3 "${CLAUDE_SKILL_DIR}/scripts/verify_citations.py" --file petition.txt --json > petition_citations.json
+   python3 "${CLAUDE_SKILL_DIR}/scripts/verify_citations.py" --file opinion.txt --json > opinion_citations.json
    ```
 
    If briefs are provided:
    ```bash
-   cat appellant_brief.txt appellee_brief.txt | python3 "${CLAUDE_SKILL_DIR}/scripts/verify_citations.py" --refs-dir ~/refs --json > briefs_citations.json
+   cat appellant_brief.txt appellee_brief.txt | python3 "${CLAUDE_SKILL_DIR}/scripts/verify_citations.py" --json > briefs_citations.json
    ```
+
+   The checker only parses citations and builds a source URL for each; it does not read the authority or confirm that it exists.
 
 5. **Compute new authorities:** Compare petition citations against opinion and briefs citations. Any citation in the petition that does NOT appear (by normalized field) in the opinion or briefs is a "new authority." This determines whether Agent D launches.
 
@@ -313,9 +297,9 @@ Launch all applicable agents **simultaneously** using the Agent tool (`subagent_
 
 ### Agent D: Precedent Lookup (conditional — if new authorities detected)
 
-**Reads:** local opinion markdown files (preferred), web sources via jetcite-provided URLs (fallback)
+**Reads:** North Dakota authority via the ndlaw MCP; federal and out-of-state cases via the CourtListener MCP when connected; otherwise web sources via jetcite-provided URLs
 
-**Input:** Pass Agent D the list of new authority citations (those in the petition but NOT in the original briefs or opinion). Each entry includes `cite_type`, `local_path`, `local_exists`, `url`, and `search_hint`.
+**Input:** Pass Agent D the list of new authority citations (those in the petition but NOT in the original briefs or opinion). Each entry includes `cite_text`, `normalized`, `cite_type`, `url`, and `search_hint`.
 
 **Prompt template:**
 
@@ -326,19 +310,24 @@ Launch all applicable agents **simultaneously** using the Agent tool (`subagent_
 > **Citation data format:** Each citation entry includes:
 > - `cite_text` / `normalized`: the citation string
 > - `cite_type`: type of citation
-> - `local_path` / `local_exists`: path in `~/refs/` and whether the file exists
 > - `url`: source URL
-> - `search_hint`: text to match within the file
+> - `search_hint`: compact form of the citation for searching
 >
-> **Lookup strategy:**
+> **Lookup strategy:** Read every authority from an online source. Do not look for or read local reference files, and do not save what you retrieve.
 >
-> **ND cases (`nd_case`):**
-> 1. If `local_exists` is `true`, use the Read tool on `local_path`. Paragraphs are marked `[¶N]`.
-> 2. If `local_exists` is `false`, use WebFetch on the `url`. Fall back to:
+> **ND cases (`nd_case`, and N.W. / N.W.2d / N.W.3d cites to North Dakota decisions):**
+> 1. Use the ndlaw MCP: `lookup_opinion` with the citation, then `get_opinion_text`. Paragraphs are marked `[¶N]`.
+> 2. If the ndlaw MCP is not connected, use WebFetch on the `url`. Fall back to:
 >    `https://www.ndcourts.gov/supreme-court/opinions?cit1=YYYY&citType=ND&cit2=NNN&pageSize=10&sortOrder=1`
 > 3. CourtListener search API: `https://www.courtlistener.com/api/rest/v4/search/?q=%22YYYY+ND+NNN%22&type=o`
 >
-> **Other citation types:** Use `local_path` if `local_exists`, otherwise WebFetch on `url`.
+> **ND statutes, rules, constitution, and administrative code (`ndcc`, `ndcc_chapter`, `nd_court_rule`, `nd_const`, `ndac`):** Use the ndlaw MCP `lookup_authority`. If it is not connected, use WebFetch on the `url`.
+>
+> **Federal and out-of-state cases:** Use the CourtListener MCP if it is connected; otherwise WebFetch on the `url`.
+>
+> **Other citation types:** WebFetch on the `url`.
+>
+> If an authority cannot be retrieved from any of these, report it as "could not retrieve" rather than describing it from memory.
 >
 > **Citations to verify:**
 > [Insert new authority citation entries]
@@ -519,13 +508,19 @@ Write the memo to a file in the current working directory:
 
 ### Step 8: Citation Verification (Optional)
 
-If the user requests verification, run the citation checker on the finished memo:
+If the user requests verification, run the citation checker on the finished memo to list its citations:
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR}/scripts/verify_citations.py" --file {memo_file} --refs-dir ~/refs
+python3 "${CLAUDE_SKILL_DIR}/scripts/verify_citations.py" --file {memo_file} --json
 ```
 
-For JSON output, add `--json`.
+The checker only extracts citations and source URLs. Verify each one against its source (see "Sources of authority" above):
+
+- **North Dakota authority:** pass the memo text to the ndlaw MCP `check_draft` for a one-call check of citations and quotations, or use `verify_citation` and `verify_quotation` per citation.
+- **Federal and out-of-state cases:** CourtListener MCP if connected; otherwise WebFetch on the citation's `url`.
+- **Everything else:** WebFetch on the citation's `url`.
+
+Count a citation as verified only if its source was retrieved and supports the proposition. Count it as unverified if the source was retrieved and does not match, or could not be retrieved; count it as skipped if no source was available to check (the checker reported no `url` and no MCP covers it).
 
 After verification, append a summary to the memo:
 
@@ -589,7 +584,7 @@ The footer reads, e.g.: *Report generated by Claude Opus 4.8 (claude-opus-4-8) u
 
 ## Important Rules
 
-- **Never fabricate citations; verify every citation.** Cite a case, statute, or rule only after confirming it exists and says what it is cited for — via the ndcourts MCP, a local `~/refs` source, or another authoritative source. This is an anti-fabrication and verification rule, **not** a sources-limited rule. The memo may and often should cite relevant authority that appears in none of the petition, opinion, or original briefs: identifying on-point cases, statutes, or rules the parties missed is part of assisting the Court in applying the correct law consistent with its own precedent. (This is distinct from the "new authority" analysis, which flags what the *petitioner* newly raises.) When citing authority none of those sources cited, verify it with extra care and make clear (in text or a parenthetical) that it is the memo's addition.
+- **Never fabricate citations; verify every citation.** Cite a case, statute, or rule only after confirming it exists and says what it is cited for — via the ndlaw MCP, the CourtListener MCP, or another authoritative online source. This is an anti-fabrication and verification rule, **not** a sources-limited rule. The memo may and often should cite relevant authority that appears in none of the petition, opinion, or original briefs: identifying on-point cases, statutes, or rules the parties missed is part of assisting the Court in applying the correct law consistent with its own precedent. (This is distinct from the "new authority" analysis, which flags what the *petitioner* newly raises.) When citing authority none of those sources cited, verify it with extra care and make clear (in text or a parenthetical) that it is the memo's addition.
 - **Never use placeholder brackets** like [Date], [page], [County]. If information is unavailable, omit it or write "not specified in the record."
 - **Always state a likely outcome.** Every rehearing memo must include a predicted outcome (deny, request response, correction, or oral argument), framed as what the Court would likely do based on precedent and rules — never as a personal recommendation. Use hedged, predictive language; never first person; never emphatic or certain.
 - **Record citations are critical.** Bold-flag any record citation that does not support the petition's characterization.

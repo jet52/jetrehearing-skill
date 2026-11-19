@@ -91,26 +91,17 @@ jetrehearing-skill/
         └── verify_citations.py
 ```
 
-## Reference Data
+## Sources of Authority
 
-The skill uses local reference datasets for citation verification and precedent lookup. Without these, the memo will still generate but citation verification and precedent analysis will be limited.
+The skill keeps no local reference data and writes no cache. It reads and verifies cited authority online:
 
-Download the reference archives from [ndconst.org/tools](https://ndconst.org/tools) and install to `~/refs/nd/`:
+| Authority | Source |
+| --------- | ------ |
+| North Dakota opinions, N.D.C.C., N.D.A.C., court rules, N.D. Constitution | [ndlaw MCP server](https://ndlaw.org) (public endpoint `https://ndlaw.org/mcp`, no credentials) |
+| Federal and out-of-state cases | CourtListener MCP when connected; otherwise the citation's URL |
+| Other federal authority | The citation's URL |
 
-```bash
-mkdir -p ~/refs/nd
-unzip opin.zip -d ~/refs/nd/opin
-unzip ndcc.zip -d ~/refs/nd/code
-unzip ndac.zip -d ~/refs/nd/regs
-unzip rule.zip -d ~/refs/nd/rule
-```
-
-| Archive                                               | Contents                                 | Install to        | Purpose                                    |
-| ----------------------------------------------------- | ---------------------------------------- | ----------------- | ------------------------------------------ |
-| [opin.zip](https://ndconst.org/_media/tools/opin.zip) | ND Supreme Court opinions (1997-present) | `~/refs/nd/opin/` | Precedent lookup and citation verification |
-| [ndcc.zip](https://ndconst.org/_media/tools/ndcc.zip) | North Dakota Century Code                | `~/refs/nd/code/` | Statutory text verification                |
-| [ndac.zip](https://ndconst.org/_media/tools/ndac.zip) | North Dakota Administrative Code         | `~/refs/nd/regs/` | Administrative rule verification           |
-| [rule.zip](https://ndconst.org/_media/tools/rule.zip) | North Dakota Court Rules                 | `~/refs/nd/rule/` | Court rule verification                    |
+Connect the ndlaw MCP server before running the skill. Without it, North Dakota authority is fetched from ndcourts.gov and ndlegis.gov by URL, and citation and quotation verification is weaker.
 
 ## Other Dependencies
 
