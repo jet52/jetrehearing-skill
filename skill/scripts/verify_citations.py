@@ -6,7 +6,11 @@ Usage:
     python3 verify_citations.py --file memo.md --json
     echo "2024 ND 156" | python3 verify_citations.py
 
-Output: structured citation data with local paths, URLs, and search hints.
+Output: structured citation data with source URLs and search hints. The
+script only parses citations and builds URLs; it reads no local reference
+tree and writes no cache. Reading and verifying the cited authority is done
+by the caller (ndlaw MCP for North Dakota authority, CourtListener MCP or the
+URL for everything else).
 """
 
 import argparse
@@ -21,21 +25,21 @@ _JETCITE_SKILL = Path.home() / ".claude" / "skills" / "jetcite-skill" / "src"
 
 try:
     from jetcite import Citation, CitationType, scan_text
-    from jetcite.cache import _citation_path
-except ImportError:
+except ImportError as _first_err:
+    _import_err = _first_err
     if _JETCITE_SKILL.is_dir():
         sys.path.insert(0, str(_JETCITE_SKILL))
         try:
             from jetcite import Citation, CitationType, scan_text
-            from jetcite.cache import _citation_path
-        except ImportError:
-            pass
-    if "jetcite" not in sys.modules:
+            _import_err = None
+        except ImportError as _skill_err:
+            _import_err = _skill_err
+    if _import_err is not None:
         print(
-            "ERROR: jetcite is not installed.\n"
+            f"ERROR: jetcite could not be imported ({_import_err}).\n"
             "Install it as a Claude skill:\n"
             "  https://github.com/jet52/jetcite\n"
-            "Or install via pip:\n"
+            "Or install via pip (this also installs its dependencies):\n"
             "  pip install git+https://github.com/jet52/jetcite.git",
             file=sys.stderr,
         )
@@ -150,7 +154,12 @@ def _search_hint(c: Citation, legacy_type: str) -> str:
 # ---------------------------------------------------------------------------
 
 def _primary_url(c: Citation) -> str | None:
-    """Get the primary non-local URL from a citation's sources."""
+    """Get the primary web URL from a citation's sources.
+
+    jetcite 2.x could list a "local" source (a file in its since-removed
+    reference cache) ahead of the web sources; skip it so an older installed
+    jetcite still yields a URL.
+    """
     for s in c.sources:
         if s.name != "local":
             return s.url
@@ -161,29 +170,17 @@ def _primary_url(c: Citation) -> str | None:
 # Convert jetcite Citation -> legacy dict
 # ---------------------------------------------------------------------------
 
-def _to_legacy(c: Citation, refs_dir: Path) -> dict:
+def _to_legacy(c: Citation) -> dict:
     """Convert a jetcite Citation to the legacy JSON dict format."""
     legacy_type = _legacy_cite_type(c)
-    url = _primary_url(c)
 
-    entry = {
+    return {
         "cite_text": c.raw_text.strip(),
         "cite_type": legacy_type,
         "normalized": c.normalized,
-        "url": url,
+        "url": _primary_url(c),
         "search_hint": _search_hint(c, legacy_type),
     }
-
-    rel = _citation_path(c)
-    if rel is not None:
-        full = refs_dir / rel
-        entry["local_path"] = str(full)
-        entry["local_exists"] = full.is_file()
-    else:
-        entry["local_path"] = None
-        entry["local_exists"] = False
-
-    return entry
 
 
 # ---------------------------------------------------------------------------
@@ -191,7 +188,7 @@ def _to_legacy(c: Citation, refs_dir: Path) -> dict:
 # ---------------------------------------------------------------------------
 
 def _add_parallel_info(entries: list[dict], citations: list[Citation]) -> None:
-    """Add parallel_cite and preferred fields to legacy entries."""
+    """Add the parallel_cite field to legacy entries."""
     norm_to_entry = {e["normalized"]: e for e in entries}
 
     for cite in citations:
@@ -203,24 +200,16 @@ def _add_parallel_info(entries: list[dict], citations: list[Citation]) -> None:
 
         entry["parallel_cite"] = cite.parallel_cites[0]
 
-        if entry.get("local_exists"):
-            entry["preferred"] = True
-
-        parallel_entry = norm_to_entry.get(cite.parallel_cites[0])
-        if parallel_entry and parallel_entry.get("local_exists"):
-            parallel_entry["preferred"] = True
-
 
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
-def scan_citations(text: str, refs_dir: str = "~/refs") -> list[dict]:
+def scan_citations(text: str) -> list[dict]:
     """Scan text for all citations. Returns legacy-format dicts."""
-    refs = Path(refs_dir).expanduser()
-    citations = scan_text(text, refs_dir=refs)
+    citations = scan_text(text)
 
-    entries = [_to_legacy(c, refs) for c in citations]
+    entries = [_to_legacy(c) for c in citations]
     _add_parallel_info(entries, citations)
 
     return entries
@@ -232,11 +221,9 @@ def scan_citations(text: str, refs_dir: str = "~/refs") -> list[dict]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Parse legal citations, resolve local files, build URLs."
+        description="Parse legal citations and build source URLs."
     )
     parser.add_argument("--file", "-f", help="Scan a file for all citations")
-    parser.add_argument("--refs-dir", default="~/refs",
-                        help="Override refs directory (default: ~/refs)")
     parser.add_argument("--json", action="store_true", default=False,
                         help="Output as JSON")
     args = parser.parse_args()
@@ -250,18 +237,17 @@ def main():
     else:
         text = sys.stdin.read()
 
-    results = scan_citations(text, refs_dir=args.refs_dir)
+    results = scan_citations(text)
 
     if args.json:
         print(json.dumps(results, indent=2, ensure_ascii=False))
     else:
-        local = sum(1 for r in results if r.get("local_exists"))
-        web = sum(1 for r in results if r.get("url") and not r.get("local_exists"))
-        unresolved = sum(1 for r in results if not r.get("local_exists") and not r.get("url"))
+        with_url = sum(1 for r in results if r.get("url"))
+        unresolved = len(results) - with_url
 
         print(f"\nCitation Scan Results")
         print(f"{'=' * 40}")
-        print(f"Total: {len(results)} | Local: {local} | Web only: {web} | Unresolved: {unresolved}")
+        print(f"Total: {len(results)} | With URL: {with_url} | Unresolved: {unresolved}")
 
         by_type: dict[str, list[dict]] = {}
         for r in results:
@@ -270,8 +256,8 @@ def main():
         for ctype, cites in sorted(by_type.items()):
             print(f"\n{ctype.upper()} ({len(cites)}):")
             for r in cites:
-                status = "local" if r.get("local_exists") else ("url" if r.get("url") else "???")
-                print(f"  [{status:5s}] {r['normalized']}")
+                status = "url" if r.get("url") else "???"
+                print(f"  [{status:3s}] {r['normalized']}")
 
 
 if __name__ == "__main__":
